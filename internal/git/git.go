@@ -50,7 +50,7 @@ func parseRemote(url string) (owner, repo string, ok bool) {
 }
 
 // Detect inspects the git repository containing workspacePath and returns its
-// Info, or nil if it is not a git repo or has no GitHub "origin" remote.
+// Info, or nil if it is not a git repo or has no GitHub upstream/origin remote.
 func Detect(workspacePath string) *Info {
 	root := runGit([]string{"rev-parse", "--show-toplevel"}, workspacePath)
 	if root == "" {
@@ -60,13 +60,23 @@ func Detect(workspacePath string) *Info {
 	if branch == "" {
 		return nil
 	}
-	remoteURL := runGit([]string{"remote", "get-url", "origin"}, workspacePath)
-	if remoteURL == "" {
-		return nil
+
+	for _, remote := range []string{"upstream", "origin"} {
+		remoteURL := runGit([]string{"remote", "get-url", remote}, workspacePath)
+		if remoteURL == "" {
+			continue
+		}
+
+		owner, repo, ok := parseRemote(remoteURL)
+		if ok {
+			return &Info{
+				Root:   root,
+				Branch: branch,
+				Owner:  owner,
+				Repo:   repo,
+			}
+		}
 	}
-	owner, repo, ok := parseRemote(remoteURL)
-	if !ok {
-		return nil
-	}
-	return &Info{Root: root, Branch: branch, Owner: owner, Repo: repo}
+
+	return nil
 }
