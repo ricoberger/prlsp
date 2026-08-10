@@ -148,18 +148,21 @@ func (s *Server) handleInitialized() {
 	go s.initSession(root)
 }
 
-// initSession detects the git/PR context and loads review threads. It performs
-// the slow git/gh work without holding s.mu and only takes the lock to publish
-// the results, so it never blocks the read loop.
+// initSession detects the git/PR context and loads review threads. It tries
+// each detected GitHub remote (upstream first, then origin) until one has an
+// open PR for the current branch. It performs the slow git/gh work without
+// holding s.mu and only takes the lock to publish the results, so it never
+// blocks the read loop.
 func (s *Server) initSession(root string) {
-	info := git.Detect(root)
-	if info == nil {
+	infos := git.Detect(root)
+	if len(infos) == 0 {
 		log.Println("not a git repo or no GitHub remote")
 		return
 	}
-	prNumber, headSHA, ok := s.gh.FindPR(info.Owner, info.Repo, info.Branch)
+
+	info, prNumber, headSHA, ok := findPR(s.gh, infos)
 	if !ok {
-		log.Printf("no open PR for branch %s", info.Branch)
+		log.Printf("no open PR for branch %s", infos[0].Branch)
 		return
 	}
 	log.Printf("found PR #%d for %s/%s branch %s", prNumber, info.Owner, info.Repo, info.Branch)
@@ -189,6 +192,18 @@ func (s *Server) initSession(root string) {
 	for uri := range s.docs {
 		s.publishFileDiagnostics(uri)
 	}
+}
+
+// findPR returns the first remote candidate with an open PR for its branch,
+// together with the PR number and head SHA, or ok=false if none has one.
+func findPR(gh github.Service, infos []git.Info) (info *git.Info, prNumber int, headSHA string, ok bool) {
+	for i := range infos {
+		prNumber, headSHA, ok = gh.FindPR(infos[i].Owner, infos[i].Repo, infos[i].Branch)
+		if ok {
+			return &infos[i], prNumber, headSHA, true
+		}
+	}
+	return nil, 0, "", false
 }
 
 func (s *Server) handleDidOpen(params json.RawMessage) {

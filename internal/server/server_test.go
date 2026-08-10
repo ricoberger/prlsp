@@ -687,3 +687,54 @@ func TestRefreshThreadsKeepsCacheOnError(t *testing.T) {
 		t.Fatalf("threads = %v, want cached threads kept on fetch error", s.threads)
 	}
 }
+
+// prByOwnerClient reuses the mock but only finds a PR for the given owner.
+type prByOwnerClient struct {
+	*github.ClientMock
+	owner string
+	calls []string
+}
+
+func (c *prByOwnerClient) FindPR(owner, repo, branch string) (int, string, bool) {
+	c.calls = append(c.calls, owner)
+	if owner != c.owner {
+		return 0, "", false
+	}
+	return 7, "sha7", true
+}
+
+func TestFindPR(t *testing.T) {
+	infos := []git.Info{
+		{Root: "/repo", Branch: "b", Owner: "upstream-owner", Repo: "repo"},
+		{Root: "/repo", Branch: "b", Owner: "fork-owner", Repo: "repo"},
+	}
+
+	t.Run("first remote wins", func(t *testing.T) {
+		gh := &prByOwnerClient{ClientMock: &github.ClientMock{}, owner: "upstream-owner"}
+		info, pr, sha, ok := findPR(gh, infos)
+		if !ok || info.Owner != "upstream-owner" || pr != 7 || sha != "sha7" {
+			t.Fatalf("findPR = (%v, %d, %q, %v), want upstream-owner PR", info, pr, sha, ok)
+		}
+		if !slices.Equal(gh.calls, []string{"upstream-owner"}) {
+			t.Fatalf("calls = %v, want only upstream-owner", gh.calls)
+		}
+	})
+
+	t.Run("falls back to next remote", func(t *testing.T) {
+		gh := &prByOwnerClient{ClientMock: &github.ClientMock{}, owner: "fork-owner"}
+		info, pr, _, ok := findPR(gh, infos)
+		if !ok || info.Owner != "fork-owner" || pr != 7 {
+			t.Fatalf("findPR = (%v, %d, %v), want fork-owner PR", info, pr, ok)
+		}
+		if !slices.Equal(gh.calls, []string{"upstream-owner", "fork-owner"}) {
+			t.Fatalf("calls = %v, want both owners tried in order", gh.calls)
+		}
+	})
+
+	t.Run("no PR anywhere", func(t *testing.T) {
+		gh := &prByOwnerClient{ClientMock: &github.ClientMock{}, owner: "nobody"}
+		if info, _, _, ok := findPR(gh, infos); ok || info != nil {
+			t.Fatalf("findPR = (%v, %v), want no PR", info, ok)
+		}
+	})
+}

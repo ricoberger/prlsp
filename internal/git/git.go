@@ -1,11 +1,12 @@
 // Package git detects the local repository context (root, branch) and the
-// GitHub owner/repo of the "origin" remote.
+// GitHub owner/repo of the "upstream" and "origin" remotes.
 package git
 
 import (
 	"context"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -49,9 +50,13 @@ func parseRemote(url string) (owner, repo string, ok bool) {
 	return "", "", false
 }
 
-// Detect inspects the git repository containing workspacePath and returns its
-// Info, or nil if it is not a git repo or has no GitHub upstream/origin remote.
-func Detect(workspacePath string) *Info {
+// Detect inspects the git repository containing workspacePath and returns one
+// Info per GitHub remote, "upstream" before "origin", so fork setups (origin
+// pointing to the fork, upstream to the project being PRed) are resolved
+// against the upstream project first. Remotes that resolve to the same
+// owner/repo are deduplicated. It returns nil if workspacePath is not in a
+// git repo or no GitHub upstream/origin remote is configured.
+func Detect(workspacePath string) []Info {
 	root := runGit([]string{"rev-parse", "--show-toplevel"}, workspacePath)
 	if root == "" {
 		return nil
@@ -61,6 +66,7 @@ func Detect(workspacePath string) *Info {
 		return nil
 	}
 
+	var infos []Info
 	for _, remote := range []string{"upstream", "origin"} {
 		remoteURL := runGit([]string{"remote", "get-url", remote}, workspacePath)
 		if remoteURL == "" {
@@ -68,15 +74,15 @@ func Detect(workspacePath string) *Info {
 		}
 
 		owner, repo, ok := parseRemote(remoteURL)
-		if ok {
-			return &Info{
-				Root:   root,
-				Branch: branch,
-				Owner:  owner,
-				Repo:   repo,
-			}
+		if !ok {
+			continue
+		}
+
+		info := Info{Root: root, Branch: branch, Owner: owner, Repo: repo}
+		if !slices.Contains(infos, info) {
+			infos = append(infos, info)
 		}
 	}
 
-	return nil
+	return infos
 }
