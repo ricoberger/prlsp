@@ -3,6 +3,11 @@
 `prlsp` is an LSP server for surfacing GitHub PR review comments in-editor (as
 diagnostics), with commands / code-actions to create replies and new comments.
 
+An example integration for Neovim can be found in my
+[dotfiles repository](https://github.com/ricoberger/dotfiles) in the
+[prlsp.lua](https://github.com/ricoberger/dotfiles/blob/main/.config/nvim/lua/core/prlsp.lua)
+file.
+
 ## Install
 
 ### Releases
